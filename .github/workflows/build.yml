@@ -53,6 +53,13 @@ jobs:
         run: |
           test-suite/rumiai-test external/nas-services/container-smoke.test
 
+      - name: Show smoke test diagnostics on failure
+        if: failure()
+        run: |
+          if [ -d test-suite/.runs ]; then
+            find test-suite/.runs -type f -path '*/logs/*' -print -exec cat -- {} \;
+          fi
+
       - name: Publish tested candidate to GHCR
         if: github.ref == 'refs/heads/main'
         env:
