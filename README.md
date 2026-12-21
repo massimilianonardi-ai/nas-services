@@ -10,6 +10,26 @@ GitHub Actions builds AMD64 images on main and publishes successful builds to pr
 
 Use native Ubuntu Podman on the dedicated NAS VM. NAS Services is a trusted administrative system container; this is not yet a production storage deployment. Do not remove existing native services or attach real NAS devices or directories.
 
+### Interactive setup
+
+On a clean Ubuntu VM with Podman installed, run the repository's [setup](setup) script. No repository checkout or new OCI build is needed.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/massimilianonardi-ai/nas-services/main/setup | sh
+```
+
+Or:
+
+```sh
+wget -qO- https://raw.githubusercontent.com/massimilianonardi-ai/nas-services/main/setup | sh
+```
+
+Review the script before running it; downloading it first and invoking sh setup is equivalent. It requires an interactive terminal and sudo access, accepts no arguments, and uses the exact published Build 6 digest. It asks for an administrator username and whether to install the optional systemd unit (default no), pulls the private OCI (prompts for registry login if necessary), creates the container, inherits the host timezone with --tz=local, starts through host systemd, creates the administrator with sudo membership and invokes passwd interactively inside the container. No password is stored in the script or passed as a command argument. The only optional installed NAS Services-specific host file is the systemd unit, fetched from the pinned repository revision; the unit starts the existing container and enables boot startup. If not selected, no permanent unit is installed.
+
+The script refuses existing containers or service files and exits on a failed operation with a numbered diagnostic (1–29). It does not roll back partial creation or delete any state; inspect and recover manually before retrying. It does not install Podman, create host users, change AppArmor globally, attach storage or set Samba passwords. The script remains external to the image and does not trigger an OCI rebuild.
+
+### Manual alternative
+
 Authenticate to private GHCR using an authorized account and a classic PAT restricted to read:packages. Enter the token at the prompt.
 
 ```sh
@@ -31,13 +51,14 @@ sudo podman create \
     --cap-add=SYS_ADMIN \
     --security-opt apparmor=unconfined \
     --network=bridge \
+    --tz=local \
     -p 127.0.0.1:29090:9090 \
     -p 127.0.0.1:30000:10000 \
     -p 127.0.0.1:2445:445 \
     "$image"
 ```
 
-There is no installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, host NAS bind or host systemd socket is requested. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. No external listeners are enabled.
+There is no host software installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, host NAS bind or host systemd socket is requested. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. No external listeners are enabled.
 
 ### Start without installing any host files
 
@@ -56,7 +77,7 @@ This creates a transient unit, not an installed service. The container stays run
 
 ### Optional automatic startup
 
-For persistent host lifecycle management only, the repository provides [nas-services.service](deploy/systemd/nas-services.service). It is not embedded in the OCI and no host-side installer is used. If wanted, save only that unit as /etc/systemd/system/nas-services.service (for example with sudoedit). If the container is running from the transient start above, first stop it with sudo podman stop nas-services. Then:
+For persistent host lifecycle management only, the repository provides [nas-services.service](deploy/systemd/nas-services.service). It is not embedded in the OCI and no host-side software installer is used. If wanted, save only that unit as /etc/systemd/system/nas-services.service (for example with sudoedit). If the container is running from the transient start above, first stop it with sudo podman stop nas-services. Then:
 
 ```sh
 sudo systemctl daemon-reload
@@ -67,7 +88,7 @@ The service starts the existing container; it does not create or recreate it. Th
 
 ## Initial access
 
-After startup, create a unique administrative account inside the container. Enter the password interactively.
+If you used the interactive setup, your administrator already exists. For the manual alternative, create a unique administrative account inside the container after startup. Enter the password interactively.
 
 ```sh
 sudo podman exec -it nas-services useradd -m -s /bin/bash -G sudo nastest
