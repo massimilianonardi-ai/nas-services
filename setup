@@ -28,6 +28,28 @@ main()
         _fail 10 'A NAS Services systemd unit is already registered. Inspect it before proceeding.'
     fi
 
+    printf 'Host NAS directory to map to /srv/nas inside the container [/srv/nas]: ' >/dev/tty
+    IFS= read -r nas_dir </dev/tty || _fail 30 'No NAS directory selection provided.'
+    nas_dir=${nas_dir:-/srv/nas}
+    case "$nas_dir" in
+        /*) ;;
+        *) _fail 31 'The host NAS directory must be an absolute path.' ;;
+    esac
+    nas_dir=$(sudo realpath -e -- "$nas_dir" </dev/null) ||
+        _fail 32 'Cannot resolve the existing host NAS directory.'
+    case "$nas_dir" in
+        /|*:*) _fail 33 'Do not map the host root or a path containing a colon.' ;;
+    esac
+    sudo test -d "$nas_dir" || _fail 34 "Host NAS path is not a directory: $nas_dir"
+    propagation=$(sudo findmnt -n -o PROPAGATION -T "$nas_dir" </dev/null) ||
+        _fail 35 "Cannot inspect host mount propagation for $nas_dir."
+    case "$propagation" in
+        *shared*|*slave*) ;;
+        *) _fail 36 "Host NAS mount must be shared or slave for rslave propagation: $nas_dir ($propagation). No host mounts were changed." ;;
+    esac
+    printf 'NAS directory: %s -> /srv/nas (rw,rbind,rslave)\n' "$nas_dir"
+    printf '%s\n' 'Use only the intended data directory; existing host permissions and read-only mounts must be preserved. Validate absent-media safety before real data writes.'
+
     while :; do
         printf 'Create the optional systemd service for automatic startup at boot? [y/N] ' >/dev/tty
         IFS= read -r answer </dev/tty || _fail 14 'No service preference provided.'
@@ -56,7 +78,7 @@ main()
         sudo podman pull "$image" </dev/null || _fail 20 'GHCR image pull failed after login.'
     fi
 
-    printf '%s\n' 'Creating NAS Services with host timezone, native ports on all host interfaces and no NAS bind mounts.'
+    printf '%s\n' 'Creating NAS Services with host timezone, native ports on all host interfaces and the selected NAS bind mount.'
     sudo podman create \
         --name "$name" \
         --hostname "$name" \
@@ -67,6 +89,7 @@ main()
         --security-opt apparmor=unconfined \
         --network=bridge \
         --tz=local \
+        --volume "$nas_dir:/srv/nas:rw,rbind,rslave" \
         -p 9090:9090 \
         -p 10000:10000 \
         -p 445:445 \
@@ -115,7 +138,8 @@ main()
     printf '%s\n' 'Replace <NAS-host> with the host address or DNS name.'
     printf '%s\n' 'Enable Administrative access in Cockpit. Restrict network access to trusted clients; do not expose these ports to the Internet.'
     printf '%s\n' "Automatic startup: $enable_service"
-    printf '%s\n' 'No real NAS paths were mounted. Samba passwords are provisioned separately if needed.'
+    printf 'NAS directory: %s -> /srv/nas\n' "$nas_dir"
+    printf '%s\n' 'Samba passwords are provisioned separately. Verify storage readiness and access permissions before sharing real data.'
 }
 
 _fail()

@@ -8,7 +8,7 @@ GitHub Actions builds AMD64 images on main and publishes successful builds to pr
 
 ## Deploy NAS Services on Ubuntu
 
-Use native Ubuntu Podman on the dedicated NAS VM. The setup publishes the native service ports for direct client access and is intended as the operational deployment path, not a loopback-only diagnostic tool. The current OCI and storage integration still require physical acceptance. Do not remove existing native services or attach real NAS devices or directories until storage readiness and identity handling are validated.
+Use native Ubuntu Podman on the dedicated NAS VM. The setup publishes the native service ports for direct client access and is intended as the operational deployment path, not a loopback-only diagnostic tool. The current OCI and storage integration still require physical acceptance. Do not remove existing native services. The operator selects an existing host directory for the NAS data bind; use a disposable directory until storage readiness and identity handling are validated for real NAS data.
 
 ### Interactive setup
 
@@ -24,9 +24,9 @@ Or:
 wget -qO- https://raw.githubusercontent.com/massimilianonardi-ai/nas-services/main/setup | sh
 ```
 
-Review the script before running it; downloading it first and invoking sh setup is equivalent. It requires an interactive terminal and sudo access, accepts no arguments, and uses the exact published Build 6 digest. It asks whether to install the optional systemd unit (default no), pulls the private OCI (prompts for registry login if necessary), creates the container with native ports published on all host interfaces, inherits the host timezone with --tz=local and starts through host systemd. It then asks for the administrator username, creates the account with sudo membership and immediately invokes passwd interactively inside the container. No password is stored in the script or passed as a command argument. The only optional installed NAS Services-specific host file is the systemd unit, fetched from the pinned repository revision; the unit starts the existing container and enables boot startup. If not selected, no permanent unit is installed.
+Review the script before running it; downloading it first and invoking sh setup is equivalent. It requires an interactive terminal and sudo access, accepts no arguments, and uses the exact published Build 6 digest. It asks for the existing absolute host NAS directory (default /srv/nas), checks the source mount propagation, and asks whether to install the optional systemd unit (default no), pulls the private OCI (prompts for registry login if necessary), creates the container with native ports published on all host interfaces and the selected directory recursively bound to /srv/nas with rw,rbind,rslave, inherits the host timezone with --tz=local and starts through host systemd. It then asks for the administrator username, creates the account with sudo membership and immediately invokes passwd interactively inside the container. No password is stored in the script or passed as a command argument. The only optional installed NAS Services-specific host file is the systemd unit, fetched from the pinned repository revision; the unit starts the existing container and enables boot startup. If not selected, no permanent unit is installed.
 
-The script refuses existing containers or service files and exits on a failed operation with a numbered diagnostic (1–29). It does not roll back partial creation or delete any state; inspect and recover manually before retrying. It does not install Podman, create host users, change AppArmor globally, attach storage or set Samba passwords. The script remains external to the image and does not trigger an OCI rebuild.
+The script refuses existing containers or service files and exits on a failed operation with a numbered diagnostic (1–36). It does not roll back partial creation or delete any state; inspect and recover manually before retrying. It does not install Podman, create host users, change AppArmor globally, mount physical disks, change host mount propagation, create or change ownership or permissions of host directories, or set Samba passwords. The selected host directory must exist and its containing mount must be shared or slave. The script rejects the host root and paths containing a colon. An invalid source stops setup before container creation. The script remains external to the image and does not trigger an OCI rebuild.
 
 ### Manual alternative
 
@@ -42,6 +42,10 @@ Set the exact image reference from the successful workflow summary and replace D
 image=ghcr.io/massimilianonardi-ai/nas-services@sha256:DIGEST
 sudo podman pull "$image"
 
+# Choose an existing absolute host directory; inspect its mount first.
+nas_dir=/srv/nas
+sudo findmnt -o TARGET,PROPAGATION -T "$nas_dir"
+
 sudo podman create \
     --name nas-services \
     --hostname nas-services \
@@ -52,13 +56,14 @@ sudo podman create \
     --security-opt apparmor=unconfined \
     --network=bridge \
     --tz=local \
+    --volume "$nas_dir:/srv/nas:rw,rbind,rslave" \
     -p 9090:9090 \
     -p 10000:10000 \
     -p 445:445 \
     "$image"
 ```
 
-There is no host software installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, host NAS bind or host systemd socket is requested. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. The host ports match the native container ports (9090, 10000 and 445) and are published on all host interfaces. These ports must be free on the host. Access is direct from clients with network connectivity to the VM; no SSH tunnel is required. Restrict access to trusted LAN/VLAN clients using the existing network and firewall policy; do not expose these administrative and SMB ports to the Internet. The setup does not modify firewall rules or configure Internet port forwarding.
+There is no host software installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, direct disk-device passthrough or host systemd socket is requested. Only the selected host directory is bound to /srv/nas. The rbind option includes existing nested mounts; rslave allows host-to-container recursive mount propagation without reverse propagation, subject to the source mount configuration. The bind is read-write, subject to the host filesystem's actual mount flags and permissions. Never make a read-only disk writable or relax inaccessible bare mount directories to fix client access. Mount propagation is not a guarantee of fail-closed missing-media behavior; validate that separately. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. The host ports match the native container ports (9090, 10000 and 445) and are published on all host interfaces. These ports must be free on the host. Access is direct from clients with network connectivity to the VM; no SSH tunnel is required. Restrict access to trusted LAN/VLAN clients using the existing network and firewall policy; do not expose these administrative and SMB ports to the Internet. The setup does not modify firewall rules or configure Internet port forwarding.
 
 ### Start without installing any host files
 
@@ -84,7 +89,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now nas-services.service
 ```
 
-The service starts the existing container; it does not create or recreate it. The container writable layer retains accounts, configuration, certificates and jobs across stop/start and VM reboot, but not container removal or image replacement. No state migration or upgrade mechanism is implemented. Quadlet and explicit production state volumes remain future work.
+The service starts the existing container with its stored bind mount configuration; it does not create or recreate it. The selected source must remain available and propagation-compatible when the service starts. No additional host mount unit or automatic NAS-USB dependency is installed. The container writable layer retains accounts, configuration, certificates and jobs across stop/start and VM reboot, but not container removal or image replacement. No state migration or upgrade mechanism is implemented. Quadlet and explicit production state volumes remain future work.
 
 ## Initial access
 
@@ -129,4 +134,4 @@ These are manual operator diagnostics, not automated tests. Stop or disable the 
 
 ## Pending physical acceptance
 
-The previous candidate passed operator-assisted systemd startup, web authentication, user sessions, hostname/time queries and basic plugin UI checks with the tested runtime policy. On 2026-12-21 the operator reported successful deployment with the optional systemd service and both web interfaces working on the VM. The username prompt was subsequently moved next to password setup; this interaction change has not yet been rerun on the VM. The earlier unconfined probe verified boot and HTTPS only; full GUI validation used a custom mount-permissive profile. Actual authenticated SMB I/O, Scheduler execution, Webmin File Manager, persistence across stop/start and boot, volume/identity mapping, fail-closed missing-media behavior, mount propagation and shutdown coordination must be verified before attaching real NAS storage and declaring production acceptance. LAN service publication is now explicitly requested, but is not evidence that these checks have passed. No NAS-USB product changes are part of this deployment.
+The previous candidate passed operator-assisted systemd startup, web authentication, user sessions, hostname/time queries and basic plugin UI checks with the tested runtime policy. On 2026-12-21 the operator reported successful deployment with the optional systemd service and both web interfaces working on the VM. The username prompt was subsequently moved next to password setup; this interaction change has not yet been rerun on the VM. The earlier unconfined probe verified boot and HTTPS only; full GUI validation used a custom mount-permissive profile. Actual authenticated SMB I/O, Scheduler execution, Webmin File Manager, persistence across stop/start and boot, volume/identity mapping, fail-closed missing-media behavior, mount propagation and shutdown coordination must be verified before attaching real NAS storage and declaring production acceptance. LAN service publication and the configurable NAS directory bind are explicitly requested, but are not evidence that these checks have passed. The new bind has not yet been validated on the VM. Existing containers must not be deleted or recreated without preserving their configuration; setup remains for a new instance. No NAS-USB product changes are part of this deployment.
