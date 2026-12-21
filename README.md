@@ -6,35 +6,64 @@ Ubuntu-based OCI system container for NAS-USB. The host retains NAS-USB, OpenSSH
 
 GitHub Actions builds AMD64 images on main and publishes successful builds to private GHCR. No automated test suite or container smoke-test job is run. Build integrity and dependency checks remain; publication is not proof of runtime functionality. The workflow summary records the exact tag and registry digest. Prefer that digest for installation. Keep GHCR private; see [upstream sources and redistribution](UPSTREAM.md).
 
-## Install the integration candidate on a clean Ubuntu VM
+## Run the integration candidate on a clean Ubuntu VM
 
-The deployment below is for a trusted administrative system container on the dedicated NAS VM, not production storage integration. Use native Ubuntu Podman and AppArmor packages. Do not remove existing native services or attach real NAS devices or directories.
+Use native Ubuntu Podman on the dedicated NAS VM. NAS Services is a trusted administrative system container; this is not yet a production storage deployment. Do not remove existing native services or attach real NAS devices or directories.
 
-Authenticate to GHCR as an authorized account with a classic PAT restricted to read:packages. Enter the token at the prompt, not on the command line.
+Authenticate to private GHCR using an authorized account and a classic PAT restricted to read:packages. Enter the token at the prompt.
 
 ```sh
 sudo podman login --username massimilianonardi-ai ghcr.io
 ```
 
-Set the exact image reference from the successful workflow summary (including the digest). The image includes the matching host deployment files; no repository checkout is required.
+Set the exact image reference from the successful workflow summary and replace DIGEST with its actual value. Create the container once using standard Podman commands:
 
 ```sh
 image=ghcr.io/massimilianonardi-ai/nas-services@sha256:DIGEST
 sudo podman pull "$image"
 
-(
-    rootfs=$(sudo podman image mount "$image") || exit 1
-    trap 'sudo podman image unmount "$image"' 0
-    trap 'exit 1' HUP INT TERM
-    sudo sh "$rootfs/usr/share/nas-services/deploy/install.sh" "$image"
-)
+sudo podman create \
+    --name nas-services \
+    --hostname nas-services \
+    --pull=never \
+    --systemd=always \
+    --stop-timeout=120 \
+    --cap-add=SYS_ADMIN \
+    --security-opt apparmor=unconfined \
+    --network=bridge \
+    -p 127.0.0.1:29090:9090 \
+    -p 127.0.0.1:30000:10000 \
+    -p 127.0.0.1:2445:445 \
+    "$image"
 ```
 
-Replace DIGEST with the actual digest. Alternatively, from this revision's repository checkout, run sudo sh deploy/install.sh with the same image reference.
+There is no installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, host NAS bind or host systemd socket is requested. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. No external listeners are enabled.
 
-The installer loads a dedicated AppArmor profile derived from Ubuntu's Podman default, allows mount operations, and grants SYS_ADMIN. It creates a rootful container with private namespaces, default seccomp and only loopback-published ports. No host NAS bind, device passthrough, privileged mode, SYS_TIME or AUDIT_CONTROL is requested. Rootful SYS_ADMIN and broad mount permissions weaken host isolation; this is not a security boundary for untrusted workloads. The host systemd service starts the existing container directly, avoiding inherited SSH loginuid. It loads the profile on every start. The installer refuses an existing container or deployment files instead of replacing their state.
+### Start without installing any host files
 
-The trial deliberately uses a normal systemd unit rather than recreating the container through Quadlet: the container's writable layer retains accounts, configuration, certificates and jobs across stop/start and VM reboot. It does NOT retain them across container removal or image replacement. No production state migration or upgrade mechanism is implemented. Quadlet and explicit persistent volume boundaries remain future work.
+Start the existing container through the host systemd manager, not directly from a login shell. This avoids inheriting the operator's loginuid, which prevented Cockpit PAM session creation in the previous trial.
+
+```sh
+sudo systemd-run \
+    --unit=nas-services-start \
+    --property=Type=oneshot \
+    --property=KillMode=process \
+    --wait --collect \
+    /usr/bin/podman start nas-services
+```
+
+This creates a transient unit, not an installed service. The container stays running after the start command exits. Use the same command after stopping the container. This method does not configure automatic startup at VM boot.
+
+### Optional automatic startup
+
+For persistent host lifecycle management only, the repository provides [nas-services.service](deploy/systemd/nas-services.service). It is not embedded in the OCI and no host-side installer is used. If wanted, save only that unit as /etc/systemd/system/nas-services.service (for example with sudoedit). If the container is running from the transient start above, first stop it with sudo podman stop nas-services. Then:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now nas-services.service
+```
+
+The service starts the existing container; it does not create or recreate it. The container writable layer retains accounts, configuration, certificates and jobs across stop/start and VM reboot, but not container removal or image replacement. No state migration or upgrade mechanism is implemented. Quadlet and explicit production state volumes remain future work.
 
 ## Initial access
 
@@ -55,26 +84,26 @@ Use the actual SSH host and username if different. Open https://localhost:29090 
 
 ## Operation
 
+Without the optional host service:
+
+```sh
+sudo podman ps
+sudo podman exec nas-services systemctl --failed
+sudo podman stop nas-services
+```
+
+Restart using the transient systemd-run start command above. With the optional installed service:
+
 ```sh
 sudo systemctl status nas-services.service
 sudo journalctl -u nas-services.service -b
-sudo podman exec nas-services systemctl --failed
 sudo systemctl restart nas-services.service
 sudo systemctl stop nas-services.service
 sudo systemctl start nas-services.service
 ```
 
-These commands are operator diagnostics, not automated tests. The service is enabled at host boot. Stopping or disabling it preserves the existing container. To deactivate without deleting state, use sudo systemctl disable --now nas-services.service. To deliberately destroy the trial after preserving any desired data, stop and disable the service, then:
-
-```sh
-sudo podman rm nas-services
-sudo apparmor_parser -R /etc/apparmor.d/nas-services
-sudo rm -- /etc/apparmor.d/nas-services /etc/systemd/system/nas-services.service
-sudo systemctl daemon-reload
-```
-
-Removing the container deletes its writable layer, including accounts, settings, certificates, jobs and synthetic files. Never store real NAS data there. If installation fails, retain the diagnostics and inspect existing container/service/profile state before retrying.
+These are manual operator diagnostics, not automated tests. Stop or disable the service without removing the container to preserve state. To deliberately destroy the trial after preserving any desired data, stop it (disable and stop the optional service if installed) and run sudo podman rm nas-services. If the optional service was installed, remove only /etc/systemd/system/nas-services.service and run sudo systemctl daemon-reload. Removing the container deletes its writable layer, including accounts, settings, certificates, jobs and synthetic files. Never store real NAS data there.
 
 ## Pending physical acceptance
 
-The previous candidate passed operator-assisted systemd startup, web authentication, user sessions, hostname/time queries and basic plugin UI checks with the tested runtime policy. This new image and installer still require clean-VM validation. Actual authenticated SMB I/O, Scheduler execution, Webmin File Manager, persistence across stop/start and boot, volume/identity mapping, fail-closed missing-media behavior, mount propagation and shutdown coordination must be verified before exposing real storage or LAN listeners. No NAS-USB product changes are part of this deployment.
+The previous candidate passed operator-assisted systemd startup, web authentication, user sessions, hostname/time queries and basic plugin UI checks with the tested runtime policy. This new image and the per-container unconfined configuration still require clean-VM validation. The earlier unconfined probe verified boot and HTTPS only; full GUI validation used a custom mount-permissive profile. Actual authenticated SMB I/O, Scheduler execution, Webmin File Manager, persistence across stop/start and boot, volume/identity mapping, fail-closed missing-media behavior, mount propagation and shutdown coordination must be verified before exposing real storage or LAN listeners. No NAS-USB product changes are part of this deployment.

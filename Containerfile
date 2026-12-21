@@ -69,8 +69,6 @@ COPY config/webmin-tls.conf /etc/systemd/system/webmin.service.d/10-instance-tls
 RUN systemctl --root=/ enable cockpit.socket smbd.service webmin.service && \
     systemctl --root=/ mask nmbd.service nfs-server.service rpcbind.service rpcbind.socket ssh.service ssh.socket
 
-COPY deploy/ /usr/share/nas-services/deploy/
-
 EXPOSE 445 9090 10000
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

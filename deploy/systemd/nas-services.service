@@ -1,13 +1,11 @@
 [Unit]
 Description=NAS Services system container
-Requires=apparmor.service
 Wants=network-online.target
-After=apparmor.service network-online.target
+After=network-online.target
 RequiresMountsFor=/var/lib/containers/storage
 
 [Service]
 Type=exec
-ExecStartPre=/usr/sbin/apparmor_parser -r -K /etc/apparmor.d/nas-services
 ExecStart=/usr/bin/podman start --attach --sig-proxy=false nas-services
 ExecStop=/usr/bin/podman stop --ignore --time=120 nas-services
 Restart=on-failure
