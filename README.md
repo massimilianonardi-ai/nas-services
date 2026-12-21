@@ -52,13 +52,13 @@ sudo podman create \
     --security-opt apparmor=unconfined \
     --network=bridge \
     --tz=local \
-    -p 127.0.0.1:29090:9090 \
-    -p 127.0.0.1:30000:10000 \
-    -p 127.0.0.1:2445:445 \
+    -p 127.0.0.1:9090:9090 \
+    -p 127.0.0.1:10000:10000 \
+    -p 127.0.0.1:445:445 \
     "$image"
 ```
 
-There is no host software installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, host NAS bind or host systemd socket is requested. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. No external listeners are enabled.
+There is no host software installer, image filesystem extraction or additional installed host policy. The operator approved disabling AppArmor only for this container. AppArmor on the host and other containers remains unchanged. Podman retains its default seccomp policy and other default namespace/device restrictions. No privileged mode, SYS_TIME, AUDIT_CONTROL, host NAS bind or host systemd socket is requested. Rootful SYS_ADMIN and absence of AppArmor confinement materially reduce isolation from the host; use only for trusted workloads on the dedicated VM. The host ports match the native container ports (9090, 10000 and 445); they remain bound to loopback only. These ports must be free on the host. No external listeners are enabled.
 
 ### Start without installing any host files
 
@@ -98,10 +98,10 @@ sudo podman exec -it nas-services passwd nastest
 From the client computer, tunnel the loopback ports over the host SSH connection:
 
 ```sh
-ssh -N -L 29090:127.0.0.1:29090 -L 30000:127.0.0.1:30000 admino@nas-usb
+ssh -N -L 9090:127.0.0.1:9090 -L 10000:127.0.0.1:10000 admino@nas-usb
 ```
 
-Use the actual SSH host and username if different. Open https://localhost:29090 (Cockpit) or https://localhost:30000 (Webmin), verify the instance certificate and log in with the container account. Enable Administrative access in Cockpit before using File Sharing. Webmin is retained for File Manager, not general host administration. SMB is available only on host loopback port 2445 until access policy is decided. Samba accounts need their own password provisioning.
+Use the actual SSH host and username if different. Open https://localhost:9090 (Cockpit) or https://localhost:10000 (Webmin), verify the instance certificate and log in with the container account. Enable Administrative access in Cockpit before using File Sharing. Webmin is retained for File Manager, not general host administration. SMB is available only on host loopback port 445 until access policy is decided. Samba accounts need their own password provisioning.
 
 ## Operation
 

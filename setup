@@ -64,7 +64,7 @@ main()
         sudo podman pull "$image" </dev/null || _fail 20 'GHCR image pull failed after login.'
     fi
 
-    printf '%s\n' 'Creating NAS Services with host timezone, loopback ports and no NAS bind mounts.'
+    printf '%s\n' 'Creating NAS Services with host timezone, native loopback ports and no NAS bind mounts.'
     sudo podman create \
         --name "$name" \
         --hostname "$name" \
@@ -75,9 +75,9 @@ main()
         --security-opt apparmor=unconfined \
         --network=bridge \
         --tz=local \
-        -p 127.0.0.1:29090:9090 \
-        -p 127.0.0.1:30000:10000 \
-        -p 127.0.0.1:2445:445 \
+        -p 127.0.0.1:9090:9090 \
+        -p 127.0.0.1:10000:10000 \
+        -p 127.0.0.1:445:445 \
         "$image" </dev/null || _fail 21 'Container creation failed.'
 
     printf '%s\n' 'Starting via host systemd to avoid inheriting the SSH loginuid.'
@@ -110,8 +110,8 @@ main()
 
     printf '\n%s\n' 'NAS Services created and started.'
     printf 'Administrator: %s\n' "$admin"
-    printf '%s\n' 'Cockpit: https://localhost:29090'
-    printf '%s\n' 'Webmin:  https://localhost:30000'
+    printf '%s\n' 'Cockpit: https://localhost:9090'
+    printf '%s\n' 'Webmin:  https://localhost:10000'
     printf '%s\n' 'Use an SSH tunnel from a remote client; enable Administrative access in Cockpit.'
     printf '%s\n' "Automatic startup: $enable_service"
     printf '%s\n' 'No real NAS paths were mounted. Samba passwords are provisioned separately if needed.'
