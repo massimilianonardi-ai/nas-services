@@ -1,0 +1,71 @@
+name: Build and test NAS Services
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Containerfile
+      - config/**
+      - .containerignore
+      - .github/workflows/build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/massimilianonardi-ai/nas-services
+      TAG: trial-${{ github.run_id }}-${{ github.run_attempt }}
+      NAS_SERVICES_IMAGE: localhost/nas-services:ci
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Install Podman on the build runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          sudo podman info
+
+      - name: Build AMD64 image
+        run: |
+          sudo podman build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$NAS_SERVICES_IMAGE" .
+
+      - name: Checkout permanent test suite
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: massimilianonardi-ai/rumiai-tests
+          ref: 3bedbc36417103148ea9c505b236bf98e9590205
+          path: test-suite
+          persist-credentials: false
+
+      - name: Run actual container smoke test
+        run: |
+          test-suite/rumiai-test external/nas-services/container-smoke.test
+
+      - name: Publish tested candidate to GHCR
+        if: github.ref == 'refs/heads/main'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth="$RUNNER_TEMP/nas-services-auth.json"
+          printf '%s' "$GHCR_TOKEN" | sudo podman login \
+            --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          trap 'sudo rm -f -- "$auth"' EXIT
+          sudo podman tag "$NAS_SERVICES_IMAGE" "$IMAGE:$TAG"
+          sudo podman push --authfile "$auth" \
+            --digestfile "$RUNNER_TEMP/nas-services.digest" "$IMAGE:$TAG"
+          digest=$(sudo cat "$RUNNER_TEMP/nas-services.digest")
+          printf 'Image: `%s:%s`\n\nDigest: `%s@%s`\n' \
+            "$IMAGE" "$TAG" "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published %s@%s\n' "$IMAGE" "$digest"
