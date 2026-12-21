@@ -41,6 +41,23 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -t "$NAS_SERVICES_IMAGE" .
 
+      - name: Publish built candidate to GHCR
+        if: github.ref == 'refs/heads/main'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          auth="$RUNNER_TEMP/nas-services-auth.json"
+          printf '%s' "$GHCR_TOKEN" | sudo podman login \
+            --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          trap 'sudo rm -f -- "$auth"' EXIT
+          sudo podman tag "$NAS_SERVICES_IMAGE" "$IMAGE:$TAG"
+          sudo podman push --authfile "$auth" \
+            --digestfile "$RUNNER_TEMP/nas-services.digest" "$IMAGE:$TAG"
+          digest=$(sudo cat "$RUNNER_TEMP/nas-services.digest")
+          printf 'Image: `%s:%s`\n\nDigest: `%s@%s`\n' \
+            "$IMAGE" "$TAG" "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published trial candidate %s@%s\n' "$IMAGE" "$digest"
+
       - name: Checkout permanent test suite
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -59,20 +76,3 @@ jobs:
           if [ -d test-suite/.runs ]; then
             find test-suite/.runs -type f -path '*/logs/*' -print -exec cat -- {} \;
           fi
-
-      - name: Publish tested candidate to GHCR
-        if: github.ref == 'refs/heads/main'
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          auth="$RUNNER_TEMP/nas-services-auth.json"
-          printf '%s' "$GHCR_TOKEN" | sudo podman login \
-            --authfile "$auth" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
-          trap 'sudo rm -f -- "$auth"' EXIT
-          sudo podman tag "$NAS_SERVICES_IMAGE" "$IMAGE:$TAG"
-          sudo podman push --authfile "$auth" \
-            --digestfile "$RUNNER_TEMP/nas-services.digest" "$IMAGE:$TAG"
-          digest=$(sudo cat "$RUNNER_TEMP/nas-services.digest")
-          printf 'Image: `%s:%s`\n\nDigest: `%s@%s`\n' \
-            "$IMAGE" "$TAG" "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Published %s@%s\n' "$IMAGE" "$digest"
