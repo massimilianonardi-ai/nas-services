@@ -37,7 +37,7 @@ jobs:
 
       - name: Build AMD64 image
         run: |
-          sudo podman build --platform linux/amd64 \
+          sudo podman build --ulimit nofile=65536:65536 --platform linux/amd64 \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -t "$NAS_SERVICES_IMAGE" .
 
