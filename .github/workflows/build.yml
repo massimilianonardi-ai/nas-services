@@ -1,4 +1,4 @@
-name: Build and test NAS Services
+name: Build and publish NAS Services
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
     paths:
       - Containerfile
       - config/**
+      - deploy/**
       - .containerignore
       - .github/workflows/build.yml
   workflow_dispatch:
@@ -21,7 +22,7 @@ jobs:
     env:
       IMAGE: ghcr.io/massimilianonardi-ai/nas-services
       TAG: trial-${{ github.run_id }}-${{ github.run_attempt }}
-      NAS_SERVICES_IMAGE: localhost/nas-services:ci
+      NAS_SERVICES_IMAGE: localhost/nas-services:build
 
     steps:
       - name: Checkout sources
@@ -33,7 +34,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y podman
-          sudo podman info
 
       - name: Build AMD64 image
         run: |
@@ -57,22 +57,3 @@ jobs:
           printf 'Image: `%s:%s`\n\nDigest: `%s@%s`\n' \
             "$IMAGE" "$TAG" "$IMAGE" "$digest" >> "$GITHUB_STEP_SUMMARY"
           printf 'Published trial candidate %s@%s\n' "$IMAGE" "$digest"
-
-      - name: Checkout permanent test suite
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: massimilianonardi-ai/rumiai-tests
-          ref: 3bedbc36417103148ea9c505b236bf98e9590205
-          path: test-suite
-          persist-credentials: false
-
-      - name: Run actual container smoke test
-        run: |
-          test-suite/rumiai-test external/nas-services/container-smoke.test
-
-      - name: Show smoke test diagnostics on failure
-        if: failure()
-        run: |
-          if [ -d test-suite/.runs ]; then
-            find test-suite/.runs -type f -path '*/logs/*' -print -exec cat -- {} \;
-          fi

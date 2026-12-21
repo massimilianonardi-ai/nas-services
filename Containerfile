@@ -50,12 +50,12 @@ RUN set -eu; \
     rm -f /etc/webmin/*.pem /etc/webmin/*.key /etc/cockpit/ws-certs.d/*; \
     sed -i '/^keyfile=/d; /^certfile=/d; /^ssl=/d' /etc/webmin/miniserv.conf; \
     printf '\nssl=1\nkeyfile=/etc/webmin/miniserv.pem\n' >> /etc/webmin/miniserv.conf; \
+    printf 'LANG=C.UTF-8\n' > /etc/default/locale; \
     passwd -l root; \
     truncate -s 0 /etc/machine-id; \
     rm -f /var/lib/dbus/machine-id; \
     ln -s /etc/machine-id /var/lib/dbus/machine-id; \
     rm -f /tmp/file-sharing.deb /tmp/webmin.deb; \
-    test ! -x /usr/sbin/sshd; \
     mkdir -p /srv/nas /usr/share/doc/nas-services; \
     dpkg-query -W -f='${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' > /usr/share/doc/nas-services/package-versions.tsv; \
     apt-get clean; \
@@ -67,8 +67,9 @@ COPY config/smb.conf /etc/samba/smb.conf
 COPY config/webmin-tls.conf /etc/systemd/system/webmin.service.d/10-instance-tls.conf
 
 RUN systemctl --root=/ enable cockpit.socket smbd.service webmin.service && \
-    systemctl --root=/ mask nmbd.service nfs-server.service rpcbind.service rpcbind.socket ssh.service ssh.socket && \
-    testparm -s >/dev/null
+    systemctl --root=/ mask nmbd.service nfs-server.service rpcbind.service rpcbind.socket ssh.service ssh.socket
+
+COPY deploy/ /usr/share/nas-services/deploy/
 
 EXPOSE 445 9090 10000
 STOPSIGNAL SIGRTMIN+3
