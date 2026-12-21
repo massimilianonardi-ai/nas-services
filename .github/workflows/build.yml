@@ -6,7 +6,6 @@ on:
     paths:
       - Containerfile
       - config/**
-      - deploy/**
       - .containerignore
       - .github/workflows/build.yml
   workflow_dispatch:

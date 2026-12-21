@@ -1,6 +1,6 @@
 # Upstream inputs and redistribution
 
-This candidate uses unmodified upstream software. The repository contains deployment configuration, not a fork of those applications.
+This candidate uses unmodified upstream software. The repository contains image build and internal configuration, not a fork of those applications. Host deployment is maintained in [nas-usb-deploy](https://github.com/massimilianonardi-ai/nas-usb-deploy).
 
 - Ubuntu 26.04 base and packages: https://hub.docker.com/_/ubuntu ; https://packages.ubuntu.com/source/resolute/ . Exact installed package/source versions are recorded in /usr/share/doc/nas-services/package-versions.tsv. Ubuntu packages retain their copyright files under /usr/share/doc.
 - Cockpit: Ubuntu packages; upstream https://github.com/cockpit-project/cockpit .
