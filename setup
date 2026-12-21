@@ -28,14 +28,6 @@ main()
         _fail 10 'A NAS Services systemd unit is already registered. Inspect it before proceeding.'
     fi
 
-    printf 'Administrator username inside the container: ' >/dev/tty
-    IFS= read -r admin </dev/tty || _fail 11 'No username provided.'
-    case "$admin" in
-        ''|root|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*|[!abcdefghijklmnopqrstuvwxyz]*)
-            _fail 12 'Use a non-root username starting with a lowercase ASCII letter, followed by lowercase letters, digits, _ or -.' ;;
-    esac
-    [ "${#admin}" -le 32 ] || _fail 13 'Username must be at most 32 characters.'
-
     while :; do
         printf 'Create the optional systemd service for automatic startup at boot? [y/N] ' >/dev/tty
         IFS= read -r answer </dev/tty || _fail 14 'No service preference provided.'
@@ -89,6 +81,13 @@ main()
         /usr/bin/podman start "$name" </dev/null || _fail 22 'Container startup failed; inspect Podman output.'
 
     # Only the container's own account database is modified.
+    printf 'Administrator username inside the container: ' >/dev/tty
+    IFS= read -r admin </dev/tty || _fail 11 'No username provided.'
+    case "$admin" in
+        ''|root|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*|[!abcdefghijklmnopqrstuvwxyz]*)
+            _fail 12 'Use a non-root username starting with a lowercase ASCII letter, followed by lowercase letters, digits, _ or -.' ;;
+    esac
+    [ "${#admin}" -le 32 ] || _fail 13 'Username must be at most 32 characters.'
     if sudo podman exec "$name" getent passwd "$admin" </dev/null >/dev/null; then
         _fail 23 "Account $admin already exists in the image; no password was changed."
     fi
