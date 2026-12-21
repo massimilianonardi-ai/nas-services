@@ -4,11 +4,17 @@ An Ubuntu-based OCI system container for NAS-USB. The host retains NAS-USB, Open
 
 ## First integration candidate
 
-This repository is initially an **experimental build**, not a production deployment. GitHub Actions builds an AMD64 image and runs actual smoke tests on a disposable container. The image is published to GHCR only after those checks pass. An image tag identifies a source commit; the registry digest identifies the built artifact. The package may initially be private. Public redistribution requires verifying corresponding-source availability and upstream license obligations (see [upstream sources](UPSTREAM.md)).
+This repository is initially an **experimental build**, not a production deployment. GitHub Actions builds an AMD64 image and runs actual smoke tests on a disposable container. The image is published to GHCR only after those checks pass. An image tag identifies a source commit; the registry digest identifies the built artifact. The operator selected private GHCR distribution. Keep the package private, with explicit access for authorized accounts only. Any future public redistribution requires a separate decision and verification of corresponding-source availability and upstream license obligations (see [upstream sources](UPSTREAM.md)).
 
 ## Trial on Ubuntu
 
-Install Podman, OpenSSH server/client and rsync using the native Ubuntu repositories. Do not stop or remove existing native services. After a successful build, use the exact image digest reported in the workflow summary:
+Install Podman, OpenSSH server/client and rsync using the native Ubuntu repositories. Do not stop or remove existing native services. Authenticate to GHCR using a personal access token (classic) with read:packages only and an authorized GitHub username. Enter the token at the password prompt, never in the command line or repository. Use rootful Podman consistently for the trial. The default login storage may be volatile across reboot.
+
+```sh
+sudo podman login --username massimilianonardi-ai ghcr.io
+```
+
+After a successful build, use the exact image digest reported in the workflow summary:
 
 ```sh
 sudo podman pull ghcr.io/massimilianonardi-ai/nas-services@sha256:DIGEST
